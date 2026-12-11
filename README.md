@@ -1,0 +1,119 @@
+# Rudimentary fall detection
+
+Plays videos from `clips/` in real time, runs a pose model on them while they play,
+and alerts when someone falls.
+
+## Run
+
+```powershell
+.venv\Scripts\activate
+python main.py                    # every video in clips/
+python main.py clips\myclip.mp4   # one video
+python main.py --every-frame      # analyze every frame (may play in slow motion)
+python main.py --model yolo11n-pose.pt   # smaller, ~2x faster, but often misses people lying down
+```
+
+Each clip opens paused on its first frame. Keys: `SPACE` play/pause, `r` restart,
+`n` next clip, `q`/`ESC` quit. Add `--autoplay` to start playing immediately.
+
+When a fall is confirmed: the banner turns red, `[ALERT] ...` is printed in the terminal,
+and Windows plays an alert sound.
+
+## How it works
+
+```
+video frame ─► YOLO11-pose ─► tracker ─► per-person signals ─► state machine ─► alert
+               (17 keypoints   (stable     (torso tilt, box      (UPRIGHT →
+                per person)     IDs)        shape, drop speed)     FALLING → FALLEN)
+```
+
+1. **Pose estimation** (`ultralytics` YOLO11m-pose, pretrained on COCO): finds each person
+   and their 17 body keypoints. We don't train anything; we reuse a general model.
+   The model was trained mostly on upright people, so it is least sure about people lying
+   down, which is exactly the moment we care about. That's why we use the medium model (`m`)
+   rather than the nano one: on these clips it found lying people ~90% of the time vs ~47%.
+2. **Tracking** (BoT-SORT, Ultralytics' default tracker, an extension of ByteTrack): matches detections across frames
+   so each person keeps the same ID. We need that because a fall is about *change over time*.
+   The detection cutoff is deliberately low (`--conf 0.1`): the tracker uses weak detections
+   only to *continue* existing tracks (new tracks still need 0.25), which keeps it following
+   someone mid-fall, when the model's confidence dips.
+   If a track is still lost and comes back with a new ID, `detector.py` hands the old history
+   to the new ID when it appears near where the old one vanished (simple *re-identification*).
+3. **Signals** (`detector.py`):
+   - *Torso tilt*: angle of the hips→shoulders line from vertical (0° upright, 90° flat).
+   - *Box aspect ratio*: a fallback when shoulders/hips aren't visible.
+   - *Descent speed*: how fast the hips move down, in body-heights per second
+     (normalized so it works whether the person is near or far from the camera).
+   - *Tilt rate*: torso tilt growing by 45°+ within 1 s. Catches falls seen from low camera
+     angles, where the hips barely move down the image.
+4. **State machine**: sudden change (fast drop *or* fast tilt) → `FALLING`; then lying for
+   0.5 s → `FALLEN` (alert). Sitting down fast (stays upright) or lying down slowly (going to
+   bed) doesn't alert.
+
+### Real-time playback
+
+The model takes about 45 ms per frame on CPU, while a 30 fps video needs a new frame every 33 ms.
+The model is warmed up before playback starts (the first GPU inference is slow).
+Instead of slowing the video down, `main.py` checks a wall clock, works out which frame
+*should* be on screen, and skips the ones it can't keep up with (`dropped=` in the HUD).
+That's how a live camera behaves too. The detector uses *video* timestamps, so speed
+calculations stay correct even when frames are skipped.
+
+## Tuning
+
+All thresholds are at the top of `detector.py`. Labels on screen show `tilt` and `v`
+(descent speed), which help you see why something did or didn't trigger.
+
+## Speeding up with your GPU (optional)
+
+`pip install -r requirements.txt` gives CPU-only PyTorch. To switch to the GPU build
+(CUDA 13.0, needs an NVIDIA driver that supports CUDA 13 or newer; check with `nvidia-smi`):
+
+```powershell
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130 --force-reinstall --no-deps
+python -c "import torch; print(torch.cuda.is_available())"   # should print True
+```
+
+Ultralytics uses the GPU automatically once it's available. Force a device with
+`--device cpu` or `--device 0`. On the RTX 3050 laptop GPU: ~36 fps with the default medium model (~59 fps with `yolo11n-pose.pt`, vs ~5 fps for that one on CPU).
+
+## Known limitations (it's rudimentary!)
+
+- Hand-written rules, not a learned model; expect false positives (e.g. bending/crawling,
+  lying on the floor to exercise) and misses (falls toward/away from the camera, where the
+  torso stays "vertical" in 2D).
+- Occlusion and people partially out of frame make keypoints unreliable.
+- Small, low-resolution people are basically invisible to the model once they're on the
+  ground (e.g. `elderly_couple_1.mp4`: 640x360 fisheye, the person is a few pixels tall).
+- Bending over quickly (e.g. to tie a shoe) can look like a fast tilt.
+- Next steps: a small classifier (LSTM/1D-CNN) on keypoint sequences, trained on a fall
+  dataset such as UR Fall or Le2i.
+
+
+## Sources of falling clips
+
+- CAUCAFall (2022) https://www.kaggle.com/datasets/tuyenldvn/caucafall
+- UR Fall Detection (2014) https://fenix.ur.edu.pl/mkepski/ds/uf.html
+- Le2i Fall Dataset (2012) https://www.kaggle.com/datasets/tuyenldvn/falldataset-imvia
+- MCFD (2010) https://www.iro.umontreal.ca/~labimage/Dataset/
+
+## Carrying on from project initialisation
+
+*This section will explain what the steps are following the initialisation of the project. So by 11/12/2026 the project has been created in a rudimentary fashion - to carry on we need to entail the following steps*
+
+### *Measuring*
+
+Label each clip with whether they include someone falling over or not. Run the pipeline on the list of clips and score how well it does against each clip and also note what the situation was for fall to not be detected.
+
+### *Help the model see people better*
+
+When the model is unable to classify, we can help it see better by optimising the pipeline to keep their ID through a fall, zooming in on smaller people (like elderly or children). Add a smoothing technique to the keypoints so that a small jitter of the shoulder does not cause a false flag. Finally, you can also fine-tune the pose model on images of people lying or fallen. It's weak spot is exactly those fallen poses anyway. This needs hundreds of labelled images which you can also choose to augment if necessary.
+
+### More *things*
+
+"Still on the ground" check can be beneficial. When a fall has happened, we can also choose to see if they are down for 10-30s more when they go down. This can point to something more serious.
+
+### Zones
+
+Zones are relevant - marking areas like a bed or couch where lying down is normal is beneficial.
+
