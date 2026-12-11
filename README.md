@@ -115,5 +115,5 @@ When the model is unable to classify, we can help it see better by optimising th
 
 ### Zones
 
-Zones are relevant - marking areas like a bed or couch where lying down is normal is beneficial.
+Zones are relevant - marking areas like a bed or sofa where lying down is normal is beneficial.
 
