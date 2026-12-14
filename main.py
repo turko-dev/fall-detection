@@ -33,6 +33,31 @@ STATE_COLORS = {  # BGR
 }
 
 
+def _is_uncompressed_avi(path: Path) -> bool:
+    """True for AVIs that store raw 'DIB ' frames (the Le2i clips): codec field is 'DIB ' or 0."""
+    if path.suffix.lower() != ".avi":
+        return False
+    try:
+        with path.open("rb") as f:
+            head = f.read(4096)
+    except OSError:
+        return False
+    i = head.find(b"strh")
+    return i >= 0 and head[i + 12:i + 16] in (b"DIB ", b"\0\0\0\0")
+
+
+def open_video(path: Path) -> cv2.VideoCapture:
+    """
+    OpenCV's bundled FFmpeg crashes the whole process (segfault, no Python error) on
+    uncompressed AVIs. On Windows, read those with Media Foundation instead, which handles them.
+    """
+    if _is_uncompressed_avi(path) and hasattr(cv2, "CAP_MSMF"):
+        cap = cv2.VideoCapture(str(path), cv2.CAP_MSMF)
+        if cap.isOpened():
+            return cap
+    return cv2.VideoCapture(str(path))
+
+
 def alert(clip_name: str, t_video: float, track_id: int) -> None:
     """Called once per confirmed fall. Prints, and plays a non-blocking system sound on Windows."""
     print(f"[ALERT] FALL DETECTED  clip={clip_name}  t={t_video:6.2f}s  person_id={track_id}")
@@ -52,6 +77,8 @@ def draw_overlay(frame, people, clip_name, t_video, proc_fps, dropped, events):
         color = STATE_COLORS[p.state]
         cv2.rectangle(frame, (x1, y1), (x2, y2), color, 3)
         angle = f"{p.torso_angle:.0f}deg" if p.torso_angle is not None else "n/a"
+        if p.axis and p.axis != "shoulders-hips":   # tilt came from a stand-in axis
+            angle += f"({p.axis})"
         label = f"id{p.track_id} {p.state} tilt={angle} v={p.descent_speed:+.1f}"
         (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
         ty = max(th + 6, y1)
@@ -94,7 +121,7 @@ def run_clip(path: Path, args) -> str:
     model = YOLO(args.model)
     detector = FallDetector()
 
-    cap = cv2.VideoCapture(str(path))
+    cap = open_video(path)
     if not cap.isOpened():
         print(f"Could not open {path}")
         return "next"
@@ -120,7 +147,9 @@ def run_clip(path: Path, args) -> str:
     ended = False
     clock_start = time.perf_counter()
 
-    print(f"\n▶ {path.name}  ({fps:.1f} fps)")
+    # Show "Room 2/video (1).avi", not just "video (1).avi": the same file name exists in several folders.
+    clip_name = f"{path.parent.name}/{path.name}"
+    print(f"\n▶ {clip_name}  ({fps:.1f} fps)")
 
     while True:
         if not paused and not ended:
@@ -136,7 +165,7 @@ def run_clip(path: Path, args) -> str:
             ok, frame = cap.read()
             if not ok:
                 ended = True
-                print(f"■ end of {path.name}: {len(events)} fall alert(s), "
+                print(f"■ end of {clip_name}: {len(events)} fall alert(s), "
                       f"{dropped} of {next_idx} frames skipped to keep up")
                 if display is not None:
                     cv2.putText(display, "END - [r]eplay  [n]ext  [q]uit", (15, 90),
@@ -164,16 +193,18 @@ def run_clip(path: Path, args) -> str:
                         r.keypoints.xy.cpu().numpy(),
                         kconf,
                     )
+                else:  # nobody detected: still tick the detector (lost-while-falling rule)
+                    people = detector.update(t_video, None, None, None, None)
                 for p in people:
                     if p.new_alert:
-                        alert(path.name, t_video, p.track_id)
+                        alert(clip_name, t_video, p.track_id)
                         events.append(f"FALL id{p.track_id} @ {t_video:.1f}s")
 
                 # r.plot() draws the skeletons; we then add our own boxes/labels on top
                 canvas = r.plot(boxes=False, labels=False)
                 proc_fps = len(proc_times) / max(sum(proc_times), 1e-6)
                 display = fit_to_screen(
-                    draw_overlay(canvas, people, path.name, t_video, proc_fps, dropped, events))
+                    draw_overlay(canvas, people, clip_name, t_video, proc_fps, dropped, events))
 
         if display is not None:
             shown = display
@@ -213,7 +244,8 @@ def main():
     ap.add_argument("videos", nargs="*", help="video files (default: everything in clips/)")
     ap.add_argument("--model", default="yolo11m-pose.pt",
                     help="pose model; auto-downloads. yolo11n-pose.pt is ~2x faster but often misses people lying down")
-    ap.add_argument("--imgsz", type=int, default=640, help="inference resolution (lower = faster)")
+    ap.add_argument("--imgsz", type=int, default=960,
+                    help="inference resolution (lower = faster; 960 keeps small/half-hidden people)")
     ap.add_argument("--conf", type=float, default=0.1,
                     help="detection confidence cutoff. Low on purpose: the tracker uses weak detections\n                         to keep following people mid-fall, and only starts new tracks at >= 0.25")
     ap.add_argument("--device", default=None, help="'cpu', '0' for first GPU, or leave empty for auto")
@@ -228,7 +260,8 @@ def main():
         videos = [Path(v) for v in args.videos]
     else:
         CLIPS_DIR.mkdir(exist_ok=True)
-        videos = sorted(p for p in CLIPS_DIR.iterdir() if p.suffix.lower() in VIDEO_EXTS)
+        videos = sorted(p for p in CLIPS_DIR.rglob("*")
+                        if p.is_file() and p.suffix.lower() in VIDEO_EXTS)
     if not videos:
         print(f"No videos found. Drop some files ({', '.join(sorted(VIDEO_EXTS))}) into {CLIPS_DIR}")
         return

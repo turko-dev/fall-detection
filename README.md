@@ -41,23 +41,55 @@ video frame ─► YOLO11-pose ─► tracker ─► per-person signals ─► s
    to the new ID when it appears near where the old one vanished (simple *re-identification*).
 3. **Signals** (`detector.py`):
    - *Torso tilt*: angle of the hips→shoulders line from vertical (0° upright, 90° flat).
-   - *Box aspect ratio*: a fallback when shoulders/hips aren't visible.
+     If shoulders or hips aren't visible, head→hips, shoulders→ankles or hips→ankles stand in.
+   - *Box aspect ratio*: a fallback when no body axis is visible.
    - *Descent speed*: how fast the hips move down, in body-heights per second
      (normalized so it works whether the person is near or far from the camera).
    - *Tilt rate*: torso tilt growing by 45°+ within 1 s. Catches falls seen from low camera
      angles, where the hips barely move down the image.
-4. **State machine**: sudden change (fast drop *or* fast tilt) → `FALLING`; then lying for
-   0.5 s → `FALLEN` (alert). Sitting down fast (stays upright) or lying down slowly (going to
-   bed) doesn't alert.
+   - *Height collapse*: the box getting 45%+ shorter within 1 s. Catches falls seen from
+     high cameras, where falling away from the camera moves the hips *up* the image.
+4. **State machine**: sudden change (fast drop, fast tilt *or* height collapse) → `FALLING`;
+   then any of these → `FALLEN` (alert):
+   - lying for 0.5 s (tilted past 55°, a wide box, or under 55% of standing height and
+     tilted past 35°, which is how a lying body looks from above);
+   - barely moving for 1.5 s (catches people lying behind furniture, whose keypoints are wrong);
+   - vanishing for 1 s while low (hidden or too dark to detect).
+
+   Lying down slowly (going to bed) doesn't alert. The rules favour catching falls over
+   avoiding false alarms: sitting down fast and staying still can alert.
 
 ### Real-time playback
 
-The model takes about 45 ms per frame on CPU, while a 30 fps video needs a new frame every 33 ms.
+Inference runs at 960 px by default (`--imgsz`): it keeps small and half-hidden people that
+640 px loses, at roughly 60 ms per frame on the RTX 3050 laptop GPU (about 40 ms at 640),
+while a 30 fps video needs a new frame every 33 ms.
 The model is warmed up before playback starts (the first GPU inference is slow).
 Instead of slowing the video down, `main.py` checks a wall clock, works out which frame
 *should* be on screen, and skips the ones it can't keep up with (`dropped=` in the HUD).
 That's how a live camera behaves too. The detector uses *video* timestamps, so speed
 calculations stay correct even when frames are skipped.
+
+## Measuring (evaluate.py)
+
+```powershell
+python evaluate.py                       # every clip under clips/, no window, every frame
+python evaluate.py "clips\Room 1"        # one folder
+python evaluate.py --resume              # skip finished clips, re-score them with current labels
+```
+
+Labels come from `clips/labels.csv` (`path,fall` with paths relative to `clips/`, e.g.
+`Room 2/video (1).avi,1`), or else from CAUCAFall file names (`Fall*` = fall;
+`Hop`/`Kneel`/`Pickupobject`/`SitDown`/`Walk` = no fall). Other clips run but aren't scored.
+Fill in `labels.csv` with `python label.py`: it loops each unlabelled clip and saves your
+keypress (`1` fall, `0` no fall, `s` skip, `b` back, `q` quit) immediately.
+It prints recall/precision per folder and lists missed falls by how far the detector got
+(`NONE` = no person found, `UPRIGHT` = no sudden change seen, `FALLING` = never lying long
+enough). `results/summary.csv` has one row per clip; `results/frames/<clip>.csv` has the
+per-frame signals (tilt, speed, box shape, keypoint confidences) for digging into a miss.
+
+The Le2i clips (Rooms 2–4) are uncompressed AVIs, which crash OpenCV's FFmpeg reader;
+`open_video()` in `main.py` reads those through Windows Media Foundation instead.
 
 ## Tuning
 
@@ -75,7 +107,7 @@ python -c "import torch; print(torch.cuda.is_available())"   # should print True
 ```
 
 Ultralytics uses the GPU automatically once it's available. Force a device with
-`--device cpu` or `--device 0`. On the RTX 3050 laptop GPU: ~36 fps with the default medium model (~59 fps with `yolo11n-pose.pt`, vs ~5 fps for that one on CPU).
+`--device cpu` or `--device 0`. On the RTX 3050 laptop GPU at 640 px: ~36 fps with the medium model (~59 fps with `yolo11n-pose.pt`, vs ~5 fps for that one on CPU).
 
 ## Known limitations (it's rudimentary!)
 
@@ -116,3 +148,7 @@ When the model is unable to classify, we can help it see better by optimising th
 ### Zones
 
 Zones are relevant - marking areas like a bed or sofa where lying down is normal is beneficial.
+
+### Testing Round 1 (Base Model)
+
+![alt text](image.png)

@@ -1,0 +1,51 @@
+clip,label,predicted,outcome,label_source,first_alert_s,n_alerts,max_state,duration_s,frames,person_frames_pct,tilt_known_pct,seconds_to_run
+Misc/father_son_1.mp4,1,1,TP,labels.csv,4.43,1,FALLEN,4.7,140,92,100,13.4
+Misc/misc_2.mp4,1,1,TP,labels.csv,11.83,1,FALLEN,12.8,383,100,100,23.0
+Nighttime/FallBackwardsS6.avi,1,1,TP,filename,5.10,1,FALLEN,11.7,234,100,100,14.6
+Nighttime/FallRightS8.avi,1,1,TP,filename,2.85,1,FALLEN,11.4,229,99,100,14.4
+Nighttime/FallSittingS6.avi,1,1,TP,filename,4.30,1,FALLEN,12.4,248,97,100,15.3
+Room 1/FallBackwardsS1.avi,1,1,TP,filename,3.90,1,FALLEN,6.2,125,99,100,7.9
+Room 1/FallBackwardsS2.avi,1,0,FN,filename,,0,FALLING,6.0,119,99,100,7.5
+Room 1/FallBackwardsS3.avi,1,1,TP,filename,3.80,1,FALLEN,8.3,166,99,100,10.5
+Room 1/FallBackwardsS5.avi,1,1,TP,filename,2.95,1,FALLEN,10.7,214,100,100,13.5
+Room 1/FallBackwardsS9.avi,1,1,TP,filename,3.80,1,FALLEN,12.6,252,100,100,15.7
+Room 1/FallForwardS10.avi,1,1,TP,filename,3.95,1,FALLEN,12.2,243,99,100,15.1
+Room 1/FallForwardS2.avi,1,1,TP,filename,1.60,1,FALLEN,5.3,106,99,100,6.7
+Room 1/FallRightS9.avi,1,1,TP,filename,2.65,1,FALLEN,9.4,189,99,100,11.8
+Room 1/FallSittingS1.avi,1,1,TP,filename,4.25,1,FALLEN,9.1,182,99,100,11.5
+Room 1/FallSittingS4.avi,1,0,FN,filename,,0,UPRIGHT,9.9,198,99,100,12.4
+Room 1/HopS1.avi,0,0,TN,filename,,0,UPRIGHT,9.1,182,99,100,11.6
+Room 1/HopS10.avi,0,0,TN,filename,,0,UPRIGHT,12.4,248,100,100,15.5
+Room 1/HopS4.avi,0,0,TN,filename,,0,UPRIGHT,7.2,144,99,100,9.1
+Room 1/HopS9.avi,0,0,TN,filename,,0,UPRIGHT,10.6,212,100,100,13.3
+Room 1/KneelS1.avi,0,1,FP,filename,2.65,1,FALLEN,10.9,219,99,100,13.9
+Room 1/KneelS10.avi,0,1,FP,filename,2.20,2,FALLEN,13.1,261,100,100,16.6
+Room 1/SitDownS5.avi,0,1,FP,filename,4.55,2,FALLEN,13.0,260,99,100,16.6
+Room 1/WalkS1.avi,0,0,TN,filename,,0,UPRIGHT,12.1,242,100,100,15.5
+Room 1/WalkS2.avi,0,0,TN,filename,,0,UPRIGHT,12.2,244,100,100,15.5
+Room 2/Fall (10).avi,1,1,TP,labels.csv,1.72,1,FALLEN,6.3,158,99,100,12.6
+Room 2/Fall (18).avi,1,1,TP,labels.csv,6.20,1,FALLEN,10.5,262,100,100,21.4
+Room 2/Fall (26).avi,1,1,TP,labels.csv,4.44,1,FALLEN,9.1,227,100,100,18.4
+Room 2/Fall (28).avi,1,1,TP,labels.csv,3.96,1,FALLEN,9.2,231,100,100,18.6
+Room 2/Fall (33).avi,1,1,TP,labels.csv,11.36,1,FALLEN,15.3,383,93,98,30.5
+Room 2/Fall (40).avi,1,1,TP,labels.csv,6.16,1,FALLEN,11.0,275,100,100,22.2
+Room 2/Fall (42).avi,1,1,TP,labels.csv,20.52,1,FALLEN,23.8,596,100,100,47.0
+Room 2/Fall (47).avi,1,1,TP,labels.csv,6.04,1,FALLEN,7.2,181,99,100,14.4
+Room 3/Fall (1).avi,1,1,TP,labels.csv,5.58,1,FALLEN,10.0,240,100,100,19.1
+Room 3/Fall (11).avi,1,1,TP,labels.csv,9.46,1,FALLEN,12.0,288,29,99,17.8
+Room 3/Fall (20).avi,1,1,TP,labels.csv,6.79,1,FALLEN,10.0,240,93,99,16.7
+Room 3/Fall (31).avi,1,0,FN,labels.csv,,0,FALLING,9.0,216,87,100,39.2
+Room 3/Fall (34).avi,1,1,TP,filename,6.50,1,FALLEN,13.0,312,67,98,57.4
+Room 3/Fall (36).avi,1,1,TP,filename,7.25,1,FALLEN,9.0,216,100,100,22.5
+Room 3/Fall (7).avi,1,1,TP,labels.csv,5.67,1,FALLEN,11.9,285,96,96,32.0
+Room 3/Fall (8).avi,1,1,TP,labels.csv,7.21,1,FALLEN,14.0,336,66,94,41.4
+Room 3/Walk (1).avi,0,1,FP,labels.csv,7.33,1,FALLEN,9.0,216,92,100,26.2
+Room 3/Walk (10).avi,0,0,TN,labels.csv,,0,FALLING,10.0,240,79,100,28.8
+Room 3/Walk (19).avi,0,0,TN,labels.csv,,0,FALLING,13.0,312,100,100,29.6
+Room 3/Walk (9).avi,0,0,TN,labels.csv,,0,UPRIGHT,13.0,312,100,100,38.0
+Room 4/Fall (1).avi,1,1,TP,labels.csv,10.04,1,FALLEN,11.4,285,80,85,30.6
+Room 4/Fall (14).avi,1,1,TP,labels.csv,12.76,1,FALLEN,16.8,419,81,99,47.7
+Room 4/Fall (17).avi,1,0,FN,labels.csv,,0,UPRIGHT,7.7,193,77,80,22.1
+Room 4/Fall (4).avi,1,1,TP,labels.csv,7.64,1,FALLEN,11.4,285,76,100,28.9
+Room 4/Fall (7).avi,1,1,TP,labels.csv,13.16,1,FALLEN,16.6,415,58,100,38.6
+Room 4/Walk (2).avi,0,0,TN,labels.csv,,0,UPRIGHT,8.1,203,82,97,16.6
