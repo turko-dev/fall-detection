@@ -1,9 +1,10 @@
 """
 Play videos from clips/ in real time while running fall detection on them.
 
-    python main.py                 # play every video in clips/, one after another
-    python main.py clips/foo.mp4   # play one specific video
-    python main.py --every-frame   # analyze every frame (slow motion if the model can't keep up)
+    python src/main.py                 # play every video in clips/, one after another
+    python src/main.py test            # play every video in a folder (or name single files)
+    python src/main.py --detector rules   # use the hand-written rules, not the trained classifier
+    python src/main.py --every-frame   # analyze every frame (slow motion if the model can't keep up)
 
 Each clip opens paused on its first frame. Keys:
        SPACE play/pause   r restart clip   n next clip   q / ESC quit
@@ -19,9 +20,10 @@ from pathlib import Path
 import cv2
 from ultralytics import YOLO
 
+from classifier import MODEL_FILE, MODELS_DIR, LiveFallClassifier, ScoredPerson
 from detector import FallDetector
 
-CLIPS_DIR = Path(__file__).parent / "clips"
+CLIPS_DIR = Path(__file__).resolve().parent.parent / "clips"
 VIDEO_EXTS = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
 WINDOW = "Fall Detection"
 MAX_DISPLAY_WIDTH = 1280
@@ -31,6 +33,17 @@ STATE_COLORS = {  # BGR
     "FALLING": (0, 165, 255),
     "FALLEN": (0, 0, 255),
 }
+
+
+def load_pose_model(name: str) -> YOLO:
+    """
+    Load a YOLO pose model from models/, whatever folder the script is run from. A standard model
+    that isn't there yet is downloaded into it. A path to a model elsewhere works too.
+    """
+    if Path(name).name == name:       # just a file name, no folder
+        MODELS_DIR.mkdir(exist_ok=True)
+        name = str(MODELS_DIR / name)
+    return YOLO(name)
 
 
 def _is_uncompressed_avi(path: Path) -> bool:
@@ -68,6 +81,16 @@ def alert(clip_name: str, t_video: float, track_id: int) -> None:
         pass
 
 
+def describe(p) -> str:
+    """The text above a person's box: the classifier's fall score, or the rules' signals."""
+    if isinstance(p, ScoredPerson):
+        return f"id{p.track_id} fall score " + (f"{p.score:.0%}" if p.score is not None else "...")
+    angle = f"{p.torso_angle:.0f}deg" if p.torso_angle is not None else "n/a"
+    if p.axis and p.axis != "shoulders-hips":   # tilt came from a stand-in axis
+        angle += f"({p.axis})"
+    return f"id{p.track_id} {p.state} tilt={angle} v={p.descent_speed:+.1f}"
+
+
 def draw_overlay(frame, people, clip_name, t_video, proc_fps, dropped, events):
     h, w = frame.shape[:2]
 
@@ -76,10 +99,7 @@ def draw_overlay(frame, people, clip_name, t_video, proc_fps, dropped, events):
         x1, y1, x2, y2 = (int(v) for v in p.box)
         color = STATE_COLORS[p.state]
         cv2.rectangle(frame, (x1, y1), (x2, y2), color, 3)
-        angle = f"{p.torso_angle:.0f}deg" if p.torso_angle is not None else "n/a"
-        if p.axis and p.axis != "shoulders-hips":   # tilt came from a stand-in axis
-            angle += f"({p.axis})"
-        label = f"id{p.track_id} {p.state} tilt={angle} v={p.descent_speed:+.1f}"
+        label = describe(p)
         (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
         ty = max(th + 6, y1)
         cv2.rectangle(frame, (x1, ty - th - 6), (x1 + tw + 6, ty), color, -1)
@@ -118,8 +138,8 @@ def fit_to_screen(frame):
 def run_clip(path: Path, args) -> str:
     """Play one clip. Returns 'next', 'restart' or 'quit'."""
     # A fresh model per clip also resets the tracker, so IDs don't leak between videos.
-    model = YOLO(args.model)
-    detector = FallDetector()
+    model = load_pose_model(args.model)
+    detector = LiveFallClassifier() if args.detector == "classifier" else FallDetector()
 
     cap = open_video(path)
     if not cap.isOpened():
@@ -193,7 +213,7 @@ def run_clip(path: Path, args) -> str:
                         r.keypoints.xy.cpu().numpy(),
                         kconf,
                     )
-                else:  # nobody detected: still tick the detector (lost-while-falling rule)
+                else:  # nobody detected: still tick the detector, someone may have vanished mid-fall
                     people = detector.update(t_video, None, None, None, None)
                 for p in people:
                     if p.new_alert:
@@ -241,9 +261,11 @@ def run_clip(path: Path, args) -> str:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("videos", nargs="*", help="video files (default: everything in clips/)")
+    ap.add_argument("videos", nargs="*", help="video files or folders (default: everything in clips/)")
+    ap.add_argument("--detector", choices=("classifier", "rules"), default="classifier",
+                    help="what decides whether it is a fall: the trained classifier (default) or the rules")
     ap.add_argument("--model", default="yolo11m-pose.pt",
-                    help="pose model; auto-downloads. yolo11n-pose.pt is ~2x faster but often misses people lying down")
+                    help="pose model in models/; auto-downloads. yolo11n-pose.pt is ~2x faster but often misses people lying down")
     ap.add_argument("--imgsz", type=int, default=960,
                     help="inference resolution (lower = faster; 960 keeps small/half-hidden people)")
     ap.add_argument("--conf", type=float, default=0.1,
@@ -256,16 +278,26 @@ def main():
                     help="start playing immediately instead of waiting for SPACE")
     args = ap.parse_args()
 
-    if args.videos:
-        videos = [Path(v) for v in args.videos]
-    else:
+    if args.detector == "classifier" and not MODEL_FILE.exists():
+        print(f"No trained classifier ({MODEL_FILE.name}) yet: run tools/train.py. Using the rules instead.")
+        args.detector = "rules"
+
+    if not args.videos:
         CLIPS_DIR.mkdir(exist_ok=True)
-        videos = sorted(p for p in CLIPS_DIR.rglob("*")
-                        if p.is_file() and p.suffix.lower() in VIDEO_EXTS)
+    videos = []
+    for path in [Path(v) for v in args.videos] or [CLIPS_DIR]:
+        if path.is_dir():
+            videos += sorted(p for p in path.rglob("*") if p.is_file() and p.suffix.lower() in VIDEO_EXTS)
+        elif path.is_file():
+            videos.append(path)
+        else:
+            print(f"Not found: {path}")
     if not videos:
-        print(f"No videos found. Drop some files ({', '.join(sorted(VIDEO_EXTS))}) into {CLIPS_DIR}")
+        print(f"No videos found. Drop some files ({', '.join(sorted(VIDEO_EXTS))}) into {args.videos[0] if args.videos else CLIPS_DIR}")
         return
 
+    print(f"{len(videos)} video(s). Falls decided by: "
+          + ("the trained classifier" if args.detector == "classifier" else "the hand-written rules"))
     cv2.namedWindow(WINDOW, cv2.WINDOW_AUTOSIZE)
     i = 0
     while i < len(videos):

@@ -7,10 +7,12 @@ and alerts when someone falls.
 
 ```powershell
 .venv\Scripts\activate
-python main.py                    # every video in clips/
-python main.py clips\myclip.mp4   # one video
-python main.py --every-frame      # analyze every frame (may play in slow motion)
-python main.py --model yolo11n-pose.pt   # smaller, ~2x faster, but often misses people lying down
+python src\main.py                    # every video in clips/
+python src\main.py clips\myclip.mp4   # one video
+python src\main.py test                # every video in a folder
+python src\main.py --detector rules    # use the hand-written rules, not the trained classifier
+python src\main.py --every-frame      # analyze every frame (may play in slow motion)
+python src\main.py --model yolo11n-pose.pt   # smaller, ~2x faster, but often misses people lying down
 ```
 
 Each clip opens paused on its first frame. Keys: `SPACE` play/pause, `r` restart,
@@ -19,7 +21,37 @@ Each clip opens paused on its first frame. Keys: `SPACE` play/pause, `r` restart
 When a fall is confirmed: the banner turns red, `[ALERT] ...` is printed in the terminal,
 and Windows plays an alert sound.
 
+## Project layout
+
+```
+src/      the fall detector: main.py (player), classifier.py (the trained fall classifier)
+          and detector.py (the hand-written rules)
+tools/    command-line tools for labelling, measuring and training
+models/   the YOLO pose models and fall_classifier.pt (new YOLO models download here)
+clips/    videos, labels.csv and fall_times.csv
+results/  scores from the tools
+```
+
+| Tool | What it does |
+|---|---|
+| `tools/label.py` | Label clips as fall / no fall |
+| `tools/evaluate.py` | Score the detector on the labelled clips |
+| `tools/extract_keypoints.py` | Save every clip's keypoints to `keypoints/`, once, for training |
+| `tools/mark_falls.py` | Mark when each fall happens |
+| `tools/dataset.py` | Build training examples; run directly, it scores the rules on the saved keypoints |
+| `tools/train.py` | Train the fall classifier and compare it with the rules |
+
+Run everything from the project folder; add `--help` to any of them for its options.
+
 ## How it works
+
+Falls are decided by one of two detectors, both working from the same body keypoints:
+
+- **The trained classifier** (`classifier.py`, the default in `main.py`): a small neural network that
+  scores the last 2 seconds of each person's movement, 5 times a second. It alerts when two scores
+  in a row are 50% or higher. The score is shown above each person. See `TRAINING.md`.
+- **The hand-written rules** (`detector.py`, `--detector rules`), described in steps 3 and 4 below.
+  `tools/evaluate.py` still scores only these.
 
 ```
 video frame ─► YOLO11-pose ─► tracker ─► per-person signals ─► state machine ─► alert
@@ -73,15 +105,15 @@ calculations stay correct even when frames are skipped.
 ## Measuring (evaluate.py)
 
 ```powershell
-python evaluate.py                       # every clip under clips/, no window, every frame
-python evaluate.py "clips\Room 1"        # one folder
-python evaluate.py --resume              # skip finished clips, re-score them with current labels
+python tools\evaluate.py                       # every clip under clips/, no window, every frame
+python tools\evaluate.py "clips\Room 1"        # one folder
+python tools\evaluate.py --resume              # skip finished clips, re-score them with current labels
 ```
 
 Labels come from `clips/labels.csv` (`path,fall` with paths relative to `clips/`, e.g.
 `Room 2/video (1).avi,1`), or else from CAUCAFall file names (`Fall*` = fall;
 `Hop`/`Kneel`/`Pickupobject`/`SitDown`/`Walk` = no fall). Other clips run but aren't scored.
-Fill in `labels.csv` with `python label.py`: it loops each unlabelled clip and saves your
+Fill in `labels.csv` with `python tools\label.py`: it loops each unlabelled clip and saves your
 keypress (`1` fall, `0` no fall, `s` skip, `b` back, `q` quit) immediately.
 It prints recall/precision per folder and lists missed falls by how far the detector got
 (`NONE` = no person found, `UPRIGHT` = no sudden change seen, `FALLING` = never lying long
@@ -128,6 +160,7 @@ Ultralytics uses the GPU automatically once it's available. Force a device with
 - UR Fall Detection (2014) https://fenix.ur.edu.pl/mkepski/ds/uf.html
 - Le2i Fall Dataset (2012) https://www.kaggle.com/datasets/tuyenldvn/falldataset-imvia
 - MCFD (2010) https://www.iro.umontreal.ca/~labimage/Dataset/
+- Ekram Alam https://github.com/ekramalam/GMDCSA24-A-Dataset-for-Human-Fall-Detection-in-Videos
 
 ## Carrying on from project initialisation
 

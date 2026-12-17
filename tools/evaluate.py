@@ -1,12 +1,12 @@
 """
 Score the fall detector against labelled clips, without opening a video window.
 
-    python evaluate.py                          # every clip under clips/
-    python evaluate.py "clips/Room 1" clips/Nighttime   # only these folders (or files)
-    python evaluate.py --resume                 # skip clips already in results/summary.csv
+    python tools/evaluate.py                          # every clip under clips/
+    python tools/evaluate.py "clips/Room 1" clips/Nighttime   # only these folders (or files)
+    python tools/evaluate.py --resume                 # skip clips already in results/summary.csv
                                                 #   (and re-score them with the current labels)
-    python evaluate.py --sample 20              # 20 random clips (add --seed 7 to repeat a sample)
-    python evaluate.py --stride 2               # analyze every 2nd frame (about 2x faster)
+    python tools/evaluate.py --sample 20              # 20 random clips (add --seed 7 to repeat a sample)
+    python tools/evaluate.py --stride 2               # analyze every 2nd frame (about 2x faster)
 
 Every frame is analyzed (no frame skipping), so results are repeatable and don't depend on
 how fast your machine is.
@@ -35,12 +35,12 @@ import time
 from pathlib import Path
 
 import cv2
-from ultralytics import YOLO
 
+from _paths import ROOT
 from detector import FallDetector, KP_CONF, L_HIP, L_SHOULDER, R_HIP, R_SHOULDER
-from main import CLIPS_DIR, VIDEO_EXTS, open_video
+from main import CLIPS_DIR, VIDEO_EXTS, load_pose_model, open_video
 
-RESULTS_DIR = Path(__file__).parent / "results"
+RESULTS_DIR = ROOT / "results"
 SUMMARY = RESULTS_DIR / "summary.csv"
 FRAMES_DIR = RESULTS_DIR / "frames"
 LABELS_FILE = CLIPS_DIR / "labels.csv"
@@ -103,7 +103,7 @@ def fmt(x, nd=2):
 
 def run_clip(path: Path, args, label, label_source) -> dict:
     clip = rel(path)
-    model = YOLO(args.model)          # fresh model = fresh tracker per clip
+    model = load_pose_model(args.model)          # fresh model = fresh tracker per clip
     detector = FallDetector()
     cap = open_video(path)
     if not cap.isOpened():
@@ -234,7 +234,7 @@ def print_report(rows: list[dict]) -> None:
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("paths", nargs="*", help="clip files or folders (default: all of clips/)")
-    ap.add_argument("--model", default="yolo11m-pose.pt")
+    ap.add_argument("--model", default="yolo11m-pose.pt", help="pose model in models/; auto-downloads")
     ap.add_argument("--imgsz", type=int, default=960)
     ap.add_argument("--conf", type=float, default=0.1)
     ap.add_argument("--device", default=None, help="'cpu', '0' for first GPU, or empty for auto")

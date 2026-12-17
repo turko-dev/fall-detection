@@ -2,3 +2,5 @@
 .venv/
 *.avi
 results*/frames/
+keypoints/
+__pycache__/

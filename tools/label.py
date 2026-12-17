@@ -2,9 +2,9 @@
 Label clips as fall / no fall, one keypress per clip. Saves to clips/labels.csv after every key,
 so you can quit at any time and carry on later.
 
-    python label.py                    # every clip that doesn't have a label yet
-    python label.py "clips/Room 2"     # only this folder (or these files)
-    python label.py --relabel          # also show clips that already have a label
+    python tools/label.py                    # every clip that doesn't have a label yet
+    python tools/label.py "clips/Room 2"     # only this folder (or these files)
+    python tools/label.py --relabel          # also show clips that already have a label
 
 Each clip loops until you decide. Keys:
     1  fall           0  no fall          s  skip (leave unlabelled)
@@ -26,6 +26,7 @@ from pathlib import Path
 
 import cv2
 
+import _paths  # noqa: F401  (must come before the project imports)
 from evaluate import LABELS_FILE, label_for, load_label_file, rel
 from main import CLIPS_DIR, VIDEO_EXTS, open_video
 
@@ -177,7 +178,7 @@ def main():
     cv2.destroyAllWindows()
     remaining = sum(label_for(rel(v), labels)[0] is None for v in videos)
     print(f"Labelled {n_labelled} clip(s) this session. {remaining} clip(s) still unlabelled.")
-    print("Re-score finished evaluation runs with:  python evaluate.py --resume")
+    print("Re-score finished evaluation runs with:  python tools/evaluate.py --resume")
 
 
 if __name__ == "__main__":
