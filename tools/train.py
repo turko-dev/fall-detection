@@ -10,7 +10,8 @@ missed have no reliable suggestion, so they teach nothing until you mark them.
 
 How it is scored: the clips are split into FOLDS by person / room. Each fold is scored by a
 model that never saw that person or room, so every clip gets an honest prediction. The final
-model that gets saved is then trained on everything.
+model that gets saved is then trained on everything, EXCEPT the clips listed in clips/holdout.txt:
+those are kept back for a final test with tools/test_model.py.
 """
 
 from __future__ import annotations
@@ -30,8 +31,16 @@ from classifier import MODEL_FILE, FallNet
 PREDICTIONS_FILE = ROOT / "results" / "classifier_cv.csv"
 
 # CAUCAFall people (S1..S10) and Le2i rooms. A fold is held out as a whole.
-FOLDS = [["Room 2"], ["Room 3"], ["Room 4", "Misc"], ["Room 5"], ["S1", "S2", "S3"], ["S4", "S5", "S6"],
-         ["S7", "S8", "S9", "S10"]]
+FOLDS = [["Room 2"], ["Room 3"], ["Room 4", "Misc"], ["Room 5"],
+         ["Room 6", "Room 7"],  # same room, different people: keep together so neither leaks into the other
+         ["Room 8"],
+         ["S1", "S2", "S3"], ["S4", "S5", "S6"], ["S7", "S8", "S9", "S10"],
+         # SBJ_nn dataset (clips/ADL): one group per person, but people filmed in the same location
+         # share a fold, for the same reason as Rooms 6 and 7
+         ["SBJ_06", "SBJ_19", "SBJ_20", "SBJ_23", "SBJ_24", "SBJ_25", "SBJ_26", "SBJ_27", "SBJ_28", "SBJ_29"],  # LOC1
+         ["SBJ_04", "SBJ_05", "SBJ_13", "SBJ_14"],                                                          # LOC2
+         ["SBJ_01", "SBJ_07", "SBJ_08", "SBJ_09", "SBJ_10"],                                                # LOC3
+         ["SBJ_02", "SBJ_03"]]                                                                              # LOC4, LOC5
 
 THRESHOLD = 0.5        # fixed up front, NOT tuned on the scores below
 CONFIRM = 2            # this many windows in a row must be above it (0.2 s apart)
@@ -178,7 +187,11 @@ def main():
     args = ap.parse_args()
     device = torch.device(args.device)
 
+    holdout = ds.load_holdout()
     clips = [c for c in ds.load_clips() if c.label is not None]
+    if held := [c for c in clips if ds.is_held_out(c.name, holdout)]:
+        clips = [c for c in clips if not ds.is_held_out(c.name, holdout)]
+        print(f"Held out for test_model.py (never trained on): {len(held)} clips from {', '.join(holdout)}")
     print(f"{len(clips)} labelled clips ({sum(c.label for c in clips)} falls)")
     data = build(clips, args.checked_only)
     labs = np.concatenate([y for d in data for _, _, y in d["tracks"]])

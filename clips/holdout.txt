@@ -1,0 +1,5 @@
+# Clips train.py never learns from; score them with: python tools\test_model.py
+# One folder, clip, or pattern per line.
+
+# Subject 1 of the SBJ dataset: their falls are in test/, so keep them unseen
+ADL/SBJ_01_*

@@ -40,6 +40,7 @@ results/  scores from the tools
 | `tools/mark_falls.py` | Mark when each fall happens |
 | `tools/dataset.py` | Build training examples; run directly, it scores the rules on the saved keypoints |
 | `tools/train.py` | Train the fall classifier and compare it with the rules |
+| `tools/test_model.py` | Score the saved classifier on held-out clips (`clips/holdout.txt`) |
 
 Run everything from the project folder; add `--help` to any of them for its options.
 
@@ -161,6 +162,7 @@ Ultralytics uses the GPU automatically once it's available. Force a device with
 - Le2i Fall Dataset (2012) https://www.kaggle.com/datasets/tuyenldvn/falldataset-imvia
 - MCFD (2010) https://www.iro.umontreal.ca/~labimage/Dataset/
 - Ekram Alam https://github.com/ekramalam/GMDCSA24-A-Dataset-for-Human-Fall-Detection-in-Videos
+ - Ivan Ursul https://doi.org/10.6084/m9.figshare.28596332
 
 ## Carrying on from project initialisation
 

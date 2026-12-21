@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import csv
 import os
+from fnmatch import fnmatchcase
 import re
 from dataclasses import dataclass
 
@@ -26,6 +27,7 @@ from extract_keypoints import KEYPOINTS_DIR
 from main import CLIPS_DIR
 
 FALL_TIMES_FILE = CLIPS_DIR / "fall_times.csv"    # path,fall_time  (seconds, moment of impact)
+HOLDOUT_FILE = CLIPS_DIR / "holdout.txt"          # folders/clips train.py must never learn from
 
 # Which windows are "fall" examples, by where the window ENDS relative to the impact
 POS_FROM, POS_TO = 0.2, 1.2     # ends just after impact: contains the fall itself
@@ -44,6 +46,20 @@ class Clip:
     kps: np.ndarray
     kconf: np.ndarray
     label: int | None
+
+
+def load_holdout() -> list[str]:
+    """Folders ("Room 8"), clips ("Room 8/02.mp4") or patterns ("ADL/SBJ_01_*") kept back for
+    test_model.py, one per line."""
+    if not HOLDOUT_FILE.exists():
+        return []
+    lines = (ln.split("#")[0].strip().strip("/\\") for ln in HOLDOUT_FILE.read_text(encoding="utf-8").splitlines())
+    lines = (ln.replace("\\", "/") for ln in lines if ln)
+    return [ln[len("clips/"):] if ln.lower().startswith("clips/") else ln for ln in lines]   # "clips/Room 8" works too
+
+
+def is_held_out(clip: str, holdout: list[str]) -> bool:
+    return any(clip == h or clip.startswith(h + "/") or fnmatchcase(clip, h) for h in holdout)
 
 
 def load_clips() -> list[Clip]:
@@ -154,8 +170,11 @@ def windows(p: Person, step: int = STEP) -> tuple[np.ndarray, np.ndarray]:
 
 
 def group_of(clip: str) -> str:
-    """Who/where a clip belongs to: CAUCAFall person (S1..S10), else the folder (Le2i room)."""
+    """Who/where a clip belongs to: CAUCAFall person (S1..S10), a subject from the SBJ_nn_LOCn_...
+    dataset (SBJ_01..), else the folder (Le2i room)."""
     folder, _, name = clip.rpartition("/")
+    if m := re.match(r"(SBJ_\d+)_LOC\d+_", name):
+        return m.group(1)
     m = re.search(r"S(\d+)\.avi$", name)
     return f"S{m.group(1)}" if m and folder in ("Room 1", "Nighttime") else folder
 

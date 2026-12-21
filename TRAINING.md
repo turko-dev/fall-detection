@@ -124,7 +124,26 @@ Also check:
 The table of other thresholds is for information only. Picking the best row would make the score
 look better than it really is.
 
-### 6. Use the model
+### 6. Test on clips it never trained on
+
+`train.py`'s scores already come from models that never saw that room or person. For a final check
+of the saved model itself, keep a test set back:
+
+1. Put the clips in their own folder in `clips/`, then label them and extract keypoints as usual.
+   Fall times are optional. They're only used to spot alerts that came too early.
+2. Add the folder to `clips/holdout.txt`, one folder, clip or pattern per line (`Room 9`, `ADL/SBJ_01_*`, or
+   `Room 9/03.mp4`). `train.py` then leaves those clips out completely.
+3. Train, then run:
+
+```powershell
+python tools\test_model.py
+python tools\test_model.py --model models\fall_classifier_v1.pt   # compare with an older model
+```
+
+The per-clip scores go to `results/test_scores.csv`. Don't keep adjusting things until this score
+improves: once you tune to the test set, it stops being a fair test.
+
+### 7. Use the model
 
 `src/main.py` loads `models/fall_classifier.pt` automatically, so a newly trained model is used the next
 time you start it. To try it on new videos, put them in `test/`, not `clips/`, so they never end up
