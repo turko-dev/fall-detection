@@ -49,6 +49,30 @@ python tools\extract_keypoints.py
 It skips clips that are already done, so run it again if it was interrupted. When everything is
 finished it prints `0 clip(s) to extract`. The results go into `keypoints/`.
 
+#### Night-time and low-quality copies (optional)
+
+```powershell
+python tools\extract_keypoints.py --variants night lowq
+```
+
+This makes altered copies of every labelled clip while extracting, and saves only their keypoints
+as `<clip>#night` and `<clip>#lowq`. No video files are written. The settings are in
+`tools/video_variants.py`.
+
+- **night**: half the copies look like an infrared camera (grey, grainy), half like a dim lamp-lit
+  room. Skipped for clips that are night-time already: the Nighttime folder, grey video, or very dark video.
+- **lowq**: shrunk and JPEG-compressed, like a cheaper camera. Skipped for clips 240 px tall (Rooms 2–4).
+
+Clips held out in `holdout.txt` get no copies. A copy takes its label, fall time and fold from its
+original, so you don't label or mark anything twice, and a copy is never tested by a model that
+trained on its original.
+
+`train.py` uses the copies automatically, but its main scores are still for the real clips only. The
+copies get their own lines at the end. To train without them, add `--no-variants`.
+
+It takes several hours (about 245,000 frames), and like normal extraction you can stop and restart
+it. `keypoints/variants_skipped.txt` lists copies that didn't apply, so they aren't retried.
+
 ### 2. See how the rules do on every clip
 
 ```powershell

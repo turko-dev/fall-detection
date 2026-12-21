@@ -116,16 +116,20 @@ def build(clips, checked_only: bool):
     """Per clip: windows of every person, and training labels (1 fall / 0 not / -1 don't use)."""
     times = ds.load_fall_times()
     data, n_checked, n_suggested, untimed = [], 0, 0, []
-    for c in clips:
+    suggested = {}                  # original clip -> suggested time, reused by its night/lowq copies
+    for c in sorted(clips, key=lambda c: (c.variant != "", c.name)):     # originals first
         alerts = ds.replay_rules(c)
         impact = None
         if c.label == 1:
-            if c.name in times:
-                impact, n_checked = times[c.name], n_checked + 1
+            if c.base in times:     # copies use their original's fall time: same video, same moment
+                impact = times[c.base]
+                n_checked += not c.variant
+            elif c.variant:
+                impact = suggested.get(c.base)
             elif alerts and not checked_only:
-                impact = ds.suggest_fall_time(c, alerts)
+                impact = suggested[c.base] = ds.suggest_fall_time(c, alerts)
                 n_suggested += impact is not None
-            if impact is None:
+            if impact is None and not c.variant:
                 untimed.append(c.name)
         people = [(p, *ds.windows(p)) for p in ds.persons(c)]
         people = [q for q in people if len(q[1])]
@@ -145,7 +149,7 @@ def build(clips, checked_only: bool):
                     y[(ends >= impact + ds.POS_FROM) & (ends <= impact + ds.POS_TO)] = 1
             tracks.append((ends, x, y))
         data.append(dict(name=c.name, label=c.label, group=ds.group_of(c.name), impact=impact,
-                         rules=int(bool(alerts)), tracks=tracks))
+                         rules=int(bool(alerts)), tracks=tracks, variant=c.variant))
     print(f"Fall times: {n_checked} checked by you, {n_suggested} suggested, {len(untimed)} without "
           f"(not used as fall examples)")
     return data
@@ -207,16 +211,22 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--checked-only", action="store_true",
                     help="don't use suggested fall times, only the ones in fall_times.csv")
+    ap.add_argument("--no-variants", action="store_true",
+                    help="ignore the night / low-quality copies (extract_keypoints.py --variants)")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = ap.parse_args()
     device = torch.device(args.device)
 
     holdout = ds.load_holdout()
-    clips = [c for c in ds.load_clips() if c.label is not None]
+    clips = [c for c in ds.load_clips(variants=not args.no_variants) if c.label is not None]
     if held := [c for c in clips if ds.is_held_out(c.name, holdout)]:
         clips = [c for c in clips if not ds.is_held_out(c.name, holdout)]
         print(f"Held out for test_model.py (never trained on): {len(held)} clips from {', '.join(holdout)}")
-    print(f"{len(clips)} labelled clips ({sum(c.label for c in clips)} falls)")
+    originals = [c for c in clips if not c.variant]
+    print(f"{len(originals)} labelled clips ({sum(c.label for c in originals)} falls)")
+    for v in sorted({c.variant for c in clips} - {""}):
+        cs = [c for c in clips if c.variant == v]
+        print(f"  + {len(cs)} {v} copies ({sum(c.label for c in cs)} falls); a copy is always in its original's fold")
     data = build(clips, args.checked_only)
     labs = np.concatenate([y for d in data for _, _, y in d["tracks"]])
     print(f"Training windows: {(labs == 1).sum()} fall, {(labs == 0).sum()} not fall, "
@@ -237,8 +247,10 @@ def main():
             d["score"], d["when"] = clip_score(nets, d, device)
             d["clf"] = int(d["score"] >= THRESHOLD)
         print(f"fold {k}/{len(FOLDS)}  held out {', '.join(fold):<18} "
-              f"{ds.score([(d['label'], d['clf']) for d in test])}", flush=True)
+              f"{ds.score([(d['label'], d['clf']) for d in test if not d['variant']])}", flush=True)
 
+    copies = [d for d in data if d["variant"]]
+    everything, data = data, [d for d in data if not d["variant"]]     # the scores below: real clips only
     print(f"\nAll {len(data)} clips, each scored by a model that never saw that person/room "
           f"({time.perf_counter() - t0:.0f}s)")
     either = [(d["label"], d["clf"] | d["rules"]) for d in data]
@@ -259,17 +271,23 @@ def main():
                         ("Classifier false alarms", lambda d: d["label"] == 0 and d["clf"])):
         names = [d["name"] for d in data if want(d)]
         print(f"\n{title} ({len(names)}): {', '.join(names) or 'none'}")
+    for v in sorted({d["variant"] for d in copies}):
+        cs = [d for d in copies if d["variant"] == v]
+        print(f"\n{v} copies, classifier: {ds.score([(d['label'], d['clf']) for d in cs])}")
+        print(f"{v} copies, rules:      {ds.score([(d['label'], d['rules']) for d in cs])}")
+        missed = [d["name"] for d in cs if d["label"] == 1 and not d["clf"]]
+        print(f"  missed ({len(missed)}): {', '.join(missed[:15]) or 'none'}{' ...' if len(missed) > 15 else ''}")
 
     PREDICTIONS_FILE.parent.mkdir(exist_ok=True)
     with PREDICTIONS_FILE.open("w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["clip", "label", "rules", "classifier", "score", "first_alert_s", "fall_time_used"])
-        for d in data:
+        for d in everything:
             w.writerow([d["name"], d["label"], d["rules"], d["clf"], f"{d['score']:.3f}",
                         "" if d["when"] is None else f"{d['when']:.2f}",
                         "" if d["impact"] is None else f"{d['impact']:.2f}"])
 
-    nets = [fit(data, s, device) for s in range(SEEDS)]
+    nets = [fit(everything, s, device) for s in range(SEEDS)]
     MODEL_FILE.parent.mkdir(exist_ok=True)
     torch.save({"nets": [n.cpu().state_dict() for n in nets], "threshold": THRESHOLD, "confirm": CONFIRM,
                 "window": ds.WINDOW, "grid_fps": ds.GRID_FPS, "channels": ds.N_CHANNELS}, MODEL_FILE)

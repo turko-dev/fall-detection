@@ -41,6 +41,7 @@ results/  scores from the tools
 | `tools/dataset.py` | Build training examples; run directly, it scores the rules on the saved keypoints |
 | `tools/train.py` | Train the fall classifier and compare it with the rules |
 | `tools/test_model.py` | Score the saved classifier on held-out clips (`clips/holdout.txt`) |
+| `tools/video_variants.py` | Night-time and low-quality copies of clips, used by `extract_keypoints.py --variants` |
 
 Run everything from the project folder; add `--help` to any of them for its options.
 

@@ -47,6 +47,23 @@ class Clip:
     kconf: np.ndarray
     label: int | None
 
+    @property
+    def base(self) -> str:
+        """The original clip: "Room 6/01.mp4" for both "Room 6/01.mp4" and "Room 6/01.mp4#night"."""
+        return base_name(self.name)
+
+    @property
+    def variant(self) -> str:
+        """"" for the original clip, else "night" / "lowq" (see video_variants.py)."""
+        return self.name.partition(VARIANT_SEP)[2]
+
+
+VARIANT_SEP = "#"     # "Room 6/01.mp4#night": a night-time copy of Room 6/01.mp4 (video_variants.SEP)
+
+
+def base_name(clip: str) -> str:
+    return clip.split(VARIANT_SEP)[0]
+
 
 def load_holdout() -> list[str]:
     """Folders ("Room 8"), clips ("Room 8/02.mp4") or patterns ("ADL/SBJ_01_*") kept back for
@@ -59,17 +76,22 @@ def load_holdout() -> list[str]:
 
 
 def is_held_out(clip: str, holdout: list[str]) -> bool:
+    clip = base_name(clip)                      # a held-out clip's night copy is held out too
     return any(clip == h or clip.startswith(h + "/") or fnmatchcase(clip, h) for h in holdout)
 
 
-def load_clips() -> list[Clip]:
+def load_clips(variants: bool = False) -> list[Clip]:
+    """Every extracted clip. variants=True also loads the night / low-quality copies (train.py),
+    which take their label from the original clip."""
     labels = load_label_file()
     clips = []
     for p in sorted(KEYPOINTS_DIR.glob("*.npz")):
+        if not variants and VARIANT_SEP in p.name:
+            continue
         with np.load(p) as d:
             name = str(d["clip"])
             clips.append(Clip(name, float(d["fps"]), int(d["n_frames"]), d["frame"], d["track_id"],
-                              d["box"], d["kps"], d["kconf"], label_for(name, labels)[0]))
+                              d["box"], d["kps"], d["kconf"], label_for(base_name(name), labels)[0]))
     return clips
 
 
@@ -172,7 +194,7 @@ def windows(p: Person, step: int = STEP) -> tuple[np.ndarray, np.ndarray]:
 def group_of(clip: str) -> str:
     """Who/where a clip belongs to: CAUCAFall person (S1..S10), a subject from the SBJ_nn_LOCn_...
     dataset (SBJ_01..), else the folder (Le2i room)."""
-    folder, _, name = clip.rpartition("/")
+    folder, _, name = base_name(clip).rpartition("/")     # copies share their original's group
     if m := re.match(r"(SBJ_\d+)_LOC\d+_", name):
         return m.group(1)
     m = re.search(r"S(\d+)\.avi$", name)
