@@ -164,6 +164,7 @@ Ultralytics uses the GPU automatically once it's available. Force a device with
 - MCFD (2010) https://www.iro.umontreal.ca/~labimage/Dataset/
 - Ekram Alam https://github.com/ekramalam/GMDCSA24-A-Dataset-for-Human-Fall-Detection-in-Videos
  - Ivan Ursul https://doi.org/10.6084/m9.figshare.28596332
+ - Harvard Dataverse https://dataverse.harvard.edu/dataset.xhtml?persistentId=doi:10.7910/DVN/75QPKK
 
 ## Carrying on from project initialisation
 
