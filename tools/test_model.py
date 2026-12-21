@@ -3,7 +3,12 @@ Final test: score the saved classifier (models/fall_classifier.pt) on clips it w
 
     python tools/test_model.py                      # the clips listed in clips/holdout.txt
     python tools/test_model.py "clips/Room 8"       # or any folders / clips (warns if it trained on them)
+    python tools/test_model.py test --label fall    # a folder OUTSIDE clips/: all its videos are falls
     python tools/test_model.py --model models/fall_classifier_v1.pt   # an older model, to compare
+
+Folders outside clips/ (like test/) can never be trained on. Their keypoints are extracted the first
+time (same settings as extract_keypoints.py) into keypoints_test/, which train.py never reads.
+They have no labels.csv entries, so say what they are with --label fall or --label nofall.
 
 How to keep a test set:
   1. Put the clips in a folder under clips/ (e.g. clips/Room 9), label them (label.py) and
@@ -26,12 +31,52 @@ import torch
 
 import _paths  # noqa: F401  (must come before the project imports)
 import dataset as ds
+import extract_keypoints as ek
 import train as tr
 from _paths import ROOT
 from classifier import MODEL_FILE, FallNet
 from main import CLIPS_DIR
 
 SCORES_FILE = ROOT / "results" / "test_scores.csv"
+OUTSIDE_KEYPOINTS_DIR = ROOT / "keypoints_test"     # for clips outside clips/; train.py never reads it
+
+
+def in_clips(arg: str) -> bool:
+    p = Path(arg)
+    if not p.exists() and (CLIPS_DIR / p).exists():
+        return True
+    return p.resolve().is_relative_to(CLIPS_DIR.resolve())
+
+
+def outside_clips(paths: list[str], label: int, args) -> list[ds.Clip]:
+    """Clips from folders outside clips/: extract keypoints if needed, give them all `label`."""
+    videos = []
+    for a in paths:
+        p = Path(a).resolve()
+        if p.is_dir():
+            videos += sorted(v for v in p.rglob("*") if v.suffix.lower() in ek.VIDEO_EXTS)
+        elif p.is_file():
+            videos.append(p)
+        else:
+            raise SystemExit(f"Not found: {a}")
+    names = [v.relative_to(ROOT).as_posix() if v.is_relative_to(ROOT) else v.as_posix() for v in videos]
+    todo = [(v, n) for v, n in zip(videos, names) if not ek.npz_path(n, OUTSIDE_KEYPOINTS_DIR).exists()]
+    if todo:
+        OUTSIDE_KEYPOINTS_DIR.mkdir(exist_ok=True)
+        print(f"Extracting keypoints for {len(todo)} clip(s) (only the first time)...", flush=True)
+        for i, (v, n) in enumerate(todo, 1):
+            frames = ek.extract(v, args, n, OUTSIDE_KEYPOINTS_DIR)
+            print(f"  [{i}/{len(todo)}] {n}  {frames} frames", flush=True)
+    clips = []
+    for n in names:
+        f = ek.npz_path(n, OUTSIDE_KEYPOINTS_DIR)
+        if not f.exists():
+            print(f"Could not read {n}, skipped")
+            continue
+        with np.load(f) as d:
+            clips.append(ds.Clip(n, float(d["fps"]), int(d["n_frames"]), d["frame"], d["track_id"],
+                                 d["box"], d["kps"], d["kconf"], label))
+    return clips
 
 
 def clip_name(arg: str) -> str:
@@ -59,20 +104,33 @@ def load_nets(path: Path, device) -> tuple[list[FallNet], float, int]:
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("paths", nargs="*", help="clip folders or files (default: everything in clips/holdout.txt)")
+    ap.add_argument("--label", choices=["fall", "nofall"],
+                    help="for folders outside clips/ (e.g. test): what every clip in them is")
     ap.add_argument("--model", type=Path, default=MODEL_FILE)
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = ap.parse_args()
     device = torch.device(args.device)
+    # pose settings for extracting outside clips: the same as extract_keypoints.py's defaults
+    args.pose_model, args.imgsz, args.conf, args.pose_device = "yolo11m-pose.pt", 960, 0.1, None
+
+    inside = [a for a in args.paths if in_clips(a)]
+    outside = [a for a in args.paths if not in_clips(a)]
+    if outside and not args.label:
+        raise SystemExit(f"{', '.join(outside)} is outside clips/, so it has no labels: "
+                         f"add --label fall or --label nofall")
 
     holdout = ds.load_holdout()
-    wanted = [clip_name(a) for a in args.paths] or holdout
-    if not wanted:
+    wanted = [clip_name(a) for a in inside] or ([] if outside else holdout)
+    if not wanted and not outside:
         raise SystemExit(f"Nothing to test: give folders, or list them in {ds.HOLDOUT_FILE}")
     if trained_on := [w for w in wanted if not ds.is_held_out(w, holdout)]:
         print(f"WARNING: not in holdout.txt, so train.py may have trained on them: {', '.join(trained_on)}\n"
               f"         (fine for a quick look, but it is not a fair test)\n")
 
-    all_clips = [c for c in ds.load_clips() if ds.is_held_out(c.name, wanted)]
+    all_clips = [c for c in ds.load_clips() if ds.is_held_out(c.name, wanted)] if wanted else []
+    if outside:
+        pose = argparse.Namespace(model=args.pose_model, imgsz=args.imgsz, conf=args.conf, device=args.pose_device)
+        all_clips += outside_clips(outside, int(args.label == "fall"), pose)
     unlabelled = [c.name for c in all_clips if c.label is None]
     clips = [c for c in all_clips if c.label is not None]
     if unlabelled:

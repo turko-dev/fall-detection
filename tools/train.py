@@ -47,22 +47,40 @@ CONFIRM = 2            # this many windows in a row must be above it (0.2 s apar
 EPOCHS, BATCHES, BATCH_SIZE, LR = 25, 60, 128, 2e-3
 SEEDS = 3              # average several networks: steadier than one
 
+# augmentations against learning the room instead of the movement (see augment())
+FAKE_START_P = 0.3     # share of windows given a fake "person appears k frames in" start
+MIN_VISIBLE_AUG = 0.4  # ...always leaving at least this share visible (real windows need 0.3)
+SQUASH_P = 0.5         # share of windows squashed vertically, by 0.6x..1.0x
+
 # left/right keypoint swap for mirroring
 FLIP = [0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15]
 
 
 def augment(x: torch.Tensor) -> torch.Tensor:
-    """Random mirrored / scaled / rotated / sped-up / noisy / partly hidden copies of a batch."""
+    """
+    Random mirrored / scaled / rotated / sped-up / noisy / partly hidden copies of a batch.
+    The last three steps stop the model learning WHERE a clip was filmed instead of the movement:
+    fake clip starts (short clips), squashed poses (camera height), confidence changes (picture quality).
+    """
     b, _, t = x.shape
     dev = x.device
     r = lambda lo, hi, *s: torch.rand(*s, device=dev) * (hi - lo) + lo
+    steps = torch.arange(t, device=dev)
+    take = lambda x, i: x.gather(2, i.unsqueeze(1).expand_as(x))
     # speed 0.8x..1.25x: resample around the window's end
-    pos = (t - 1) + (torch.arange(t, device=dev) - (t - 1)) * r(0.8, 1.25, b, 1)
+    pos = (t - 1) + (steps - (t - 1)) * r(0.8, 1.25, b, 1)
     pos = pos.clamp(0, t - 1)
     i0 = pos.floor().long().clamp(max=t - 2)
     w = (pos - i0).unsqueeze(1)
-    take = lambda i: x.gather(2, i.unsqueeze(1).expand_as(x))
-    x = take(i0) * (1 - w) + take(i0 + 1) * w
+    x = take(x, i0) * (1 - w) + take(x, i0 + 1) * w
+
+    # fake clip start: in some windows the person "only appears" k frames in, held still before that
+    # and marked not visible, exactly as a real clip start looks. Short clips (like the 2 s SBJ ones)
+    # always look like this, so it must not be a clue for "no fall".
+    k = torch.randint(1, int(t * (1 - MIN_VISIBLE_AUG)) + 1, (b, 1), device=dev)
+    k = torch.where(torch.rand(b, 1, device=dev) < FAKE_START_P, k, torch.zeros_like(k))
+    x = take(x, torch.maximum(steps.expand(b, t), k))
+    x[:, 55] *= (steps >= k).float()
 
     kp = x[:, :34].reshape(b, 17, 2, t)
     conf, box, vis = x[:, 34:51], x[:, 51:55], x[:, 55:]
@@ -72,6 +90,12 @@ def augment(x: torch.Tensor) -> torch.Tensor:
     conf = torch.where(flip[:, None, None], conf[:, FLIP], conf)
     kx, ky = kp[:, :, 0] * sign[:, None, None], kp[:, :, 1]
     bx, by = box[:, 0:1] * sign[:, None, None], box[:, 1:2]
+    # squash vertically, like a camera mounted higher up looking down (side-on vs ceiling corner)
+    q = torch.where(torch.rand(b, 1, 1, device=dev) < SQUASH_P, r(0.6, 1.0, b, 1, 1), torch.ones(b, 1, 1, device=dev))
+    ky, by = ky * q, by * q
+    box = torch.cat([box[:, :3], box[:, 3:4] * q], 1)
+    # picture quality: dark / blurry video gives lower keypoint confidences everywhere
+    conf = (conf * r(0.7, 1.1, b, 1, 1) + torch.randn_like(conf) * 0.05).clamp(0, 1)
     # small camera roll
     a = torch.deg2rad(r(-10, 10, b, 1, 1))
     c, s = torch.cos(a), torch.sin(a)

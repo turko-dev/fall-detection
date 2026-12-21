@@ -32,12 +32,16 @@ from main import CLIPS_DIR, VIDEO_EXTS, load_pose_model, open_video
 KEYPOINTS_DIR = ROOT / "keypoints"
 
 
-def npz_path(clip: str) -> Path:
-    return KEYPOINTS_DIR / (re.sub(r'[\\/:*?"<>|]', "__", clip) + ".npz")
+def npz_path(clip: str, folder: Path | None = None) -> Path:
+    return (folder or KEYPOINTS_DIR) / (re.sub(r'[\\/:*?"<>|]', "__", clip) + ".npz")
 
 
-def extract(path: Path, args) -> int:
-    """Extract one clip. Returns the number of frames read (0 = unreadable, nothing saved)."""
+def extract(path: Path, args, name: str | None = None, folder: Path | None = None) -> int:
+    """
+    Extract one clip. Returns the number of frames read (0 = unreadable, nothing saved).
+    name/folder: save under another clip name / keypoints folder (test_model.py uses this for test/).
+    """
+    name = name or rel(path)
     model = load_pose_model(args.model)          # fresh model = fresh tracker per clip
     cap = open_video(path)
     fps = cap.get(cv2.CAP_PROP_FPS)
@@ -68,11 +72,11 @@ def extract(path: Path, args) -> int:
     def cat(parts, empty_shape, dtype):
         return np.concatenate(parts) if parts else np.zeros(empty_shape, dtype)
 
-    out = npz_path(rel(path))
+    out = npz_path(name, folder)
     tmp = out.with_suffix(".tmp")     # write then rename, so Ctrl+C can't leave a broken file
     with tmp.open("wb") as f:
         np.savez_compressed(
-            f, clip=rel(path), fps=fps, n_frames=n, height=shape[0], width=shape[1],
+            f, clip=name, fps=fps, n_frames=n, height=shape[0], width=shape[1],
             model=args.model, imgsz=args.imgsz, conf=args.conf,
             frame=cat(frames, (0,), np.int32), track_id=cat(ids, (0,), np.int32),
             box=cat(boxes, (0, 4), np.float32), kps=cat(kps, (0, 17, 2), np.float32),
