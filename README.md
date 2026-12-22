@@ -34,6 +34,7 @@ results/  scores from the tools
 
 | Tool | What it does |
 |---|---|
+| `src/server.py` | The fall detector as a local server for a browser dashboard (carebot-demo): frames in, people and fall scores out |
 | `tools/label.py` | Label clips as fall / no fall |
 | `tools/evaluate.py` | Score the detector on the labelled clips |
 | `tools/extract_keypoints.py` | Save every clip's keypoints to `keypoints/`, once, for training |
